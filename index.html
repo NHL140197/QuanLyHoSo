@@ -1054,6 +1054,7 @@ body.sidebar-collapsed .nav-count{display:none}
 </div>
 
 <script src="./nacl.min.js"></script>
+<script src="./license-server-config.js"></script>
 <script>
 const DATA=[[],[],[],[]];
 const NAV=[['tong-quan','dashboard','Tổng quan'],['vu-an','scale','Vụ án'],['vu-viec','fileText','Vụ việc'],['ho-so-khac','archive','Hồ sơ khác'],['doi-tuong','user','Đối tượng'],['ke-hoach','checkSquare','Kế hoạch công tác'],['thiet-lap','sliders','Thiết lập'],['thung-rac','trash','Thùng rác']];
@@ -1509,7 +1510,7 @@ async function licenseBootCheck(){
     // đó, dữ liệu không bị xóa.
     if(licenseActivated&&licenseInfo){
       setTimeout(()=>{
-        licenseCheckRevoked(licenseInfo.serial).then(isRevoked=>{
+        licenseCheckRevoked(licenseInfo.serial,licenseInfo.key).then(isRevoked=>{
           if(isRevoked){ licenseApplyRevoked(); showLicenseScreen('revoked'); }
         }).catch(()=>{});
       },LICENSE_REVOKE_CHECK_DELAY_MS);
@@ -1529,7 +1530,7 @@ async function licenseActivate(keyText){
   // Khóa đã thu hồi thì không lưu (nhập lại mã cũ trên máy cũ cũng không
   // kích hoạt được khi có mạng; mất mạng thì check trả false, lần mở app
   // sau có mạng sẽ bị thu hồi ở licenseBootCheck).
-  if(await licenseCheckRevoked(res.serial))return {ok:false,msg:'Mã kích hoạt này đã bị thu hồi. Liên hệ tác giả để cấp mã mới.'};
+  if(await licenseCheckRevoked(res.serial,keyText))return {ok:false,msg:'Mã kích hoạt này đã bị thu hồi. Liên hệ tác giả để cấp mã mới.'};
   const compact=String(keyText).replace(/[^A-Za-z0-9]/g,'').toUpperCase();
   const now=new Date().toISOString();
   saveLicenseState({key:compact,expiryDay:res.expiryDay,serial:res.serial,activatedAt:now});
@@ -1550,8 +1551,15 @@ function licenseDeactivate(){
    Chỉ trả true khi truy vấn THÀNH CÔNG và có đúng dòng serial đó.
    Mọi lỗi (chưa cấu hình, mất mạng, timeout, lỗi truy vấn) đều trả
    false — fail-open: không khóa oan máy đang offline. */
-async function licenseCheckRevoked(serial){
+async function licenseCheckRevoked(serial,keyText=''){
   if(serial===null||serial===undefined)return false;
+  const licenseServer=String(window.QLHS_LICENSE_SERVER_URL||'').trim().replace(/\/+$/,'');
+  if(licenseServer&&keyText){
+    try{
+      const response=await fetch(licenseServer+'/api/license/status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:keyText,machineCode:licenseMyCode})});
+      if(response.ok){const state=await response.json();if(state&&state.valid===false&&state.revoked===true)return true;}
+    }catch(e){console.warn('Kiểm tra máy chủ bản quyền thất bại:',e);}
+  }
   try{
     const c=sbInit(); if(!c)return false;
     const res=await sbWithTimeout(
